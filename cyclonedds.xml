@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CycloneDDS>
+  <Domain id="any">
+    <General>
+      <AllowMulticast>true</AllowMulticast>
+      <MulticastRecvNetworkInterfaceAddresses>all</MulticastRecvNetworkInterfaceAddresses>
+      <Interfaces>
+        <NetworkInterface address="192.168.0.0"/>
+    </Interfaces>
+    </General>
+  </Domain>
+</CycloneDDS>

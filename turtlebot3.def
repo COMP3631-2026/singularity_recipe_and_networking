@@ -1,0 +1,141 @@
+Bootstrap: docker
+From: ros:humble-ros-base
+
+%files
+    cyclonedds.xml /etc/cyclonedds.xml
+
+%labels
+    Author ROBOTIS
+    Description TurtleBot3 ROS2 Humble Singularity container
+
+%environment
+    export DEBIAN_FRONTEND=noninteractive
+    export COLCON_WS=/opt/turtlebot3_ws
+    export ROS_DISTRO=humble
+    export ROS_DOMAIN_ID=30
+    export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+    export LD_LIBRARY_PATH=/usr/local/lib/aarch64-linux-gnu:$LD_LIBRARY_PATH
+    export CYCLONEDDS_URI=file:///etc/cyclonedds.xml
+
+    # Source ROS2 and workspace setup
+    if [ -f /opt/ros/humble/setup.sh ]; then
+        . /opt/ros/humble/setup.sh
+    fi
+    if [ -f /opt/turtlebot3_ws/install/setup.sh ]; then
+        . /opt/turtlebot3_ws/install/setup.sh
+    fi
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+    export ROS_DISTRO=humble
+    export COLCON_WS=/opt/turtlebot3_ws
+
+    # Install ROS2 packages and build dependencies
+    apt-get update && \
+    apt-get install -y --no-install-recommends \
+        ros-${ROS_DISTRO}-desktop \
+        python3-argcomplete \
+        python3-colcon-common-extensions \
+        libboost-system-dev \
+        build-essential \
+        libudev-dev \
+        udev \
+        git \
+        nano \
+        ros-${ROS_DISTRO}-cartographer \
+        ros-${ROS_DISTRO}-cartographer-ros \
+        ros-${ROS_DISTRO}-navigation2 \
+        ros-${ROS_DISTRO}-nav2-bringup \
+        ros-${ROS_DISTRO}-nav2-route \
+        ros-${ROS_DISTRO}-turtlebot3-msgs \
+        ros-${ROS_DISTRO}-dynamixel-sdk \
+        ros-${ROS_DISTRO}-xacro \
+        ros-${ROS_DISTRO}-hls-lfcd-lds-driver \
+        ros-${ROS_DISTRO}-ld08-driver \
+        ros-${ROS_DISTRO}-coin-d4-driver \
+        ros-${ROS_DISTRO}-camera-ros \
+        ros-${ROS_DISTRO}-urdf \
+        ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
+	strace \
+    && rm -rf /var/lib/apt/lists/*
+
+    # Install libcamera build dependencies
+    apt-get update && \
+    apt-get install -y --no-install-recommends \
+        python3-pip \
+        python3-jinja2 \
+        ninja-build \
+        libgnutls28-dev \
+        openssl \
+        libtiff-dev \
+        pybind11-dev \
+        qtbase5-dev \
+        libqt5core5a \
+        libqt5widgets5 \
+        cmake \
+        python3-yaml \
+        python3-ply \
+        libglib2.0-dev \
+        libgstreamer-plugins-base1.0-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+    # Clone and build turtlebot3 workspace
+    mkdir -p ${COLCON_WS}/src
+    cd ${COLCON_WS}/src
+    git clone -b humble https://github.com/ROBOTIS-GIT/turtlebot3.git
+
+    . /opt/ros/${ROS_DISTRO}/setup.sh
+    cd ${COLCON_WS}
+    colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
+
+    # Install meson and build libcamera
+    python3 -m pip config set global.break-system-packages true
+    pip3 install meson
+
+    cd /tmp
+    git clone -b v0.5.2 --depth 1 https://github.com/raspberrypi/libcamera.git
+    cd libcamera
+    meson setup build --buildtype=release \
+        -Dpipelines=rpi/vc4,rpi/pisp \
+        -Dipas=rpi/vc4,rpi/pisp \
+        -Dv4l2=true \
+        -Dgstreamer=enabled \
+        -Dtest=false \
+        -Dlc-compliance=disabled \
+        -Dcam=disabled \
+        -Dqcam=disabled \
+        -Ddocumentation=disabled \
+        -Dpycamera=enabled
+    ninja -C build install
+    ldconfig
+
+    # Clean up build artifacts to reduce image size
+    rm -rf /tmp/libcamera
+
+    # Make colcon workspace writable for all users
+    chmod -R a+rw ${COLCON_WS}
+
+%runscript
+    exec /bin/bash "$@"
+
+%help
+    TurtleBot3 ROS2 Humble Singularity Container
+
+    This container provides a complete ROS2 Humble environment for TurtleBot3
+    development and operation, including:
+      - ROS2 Humble Desktop
+      - Cartographer (SLAM)
+      - Navigation2
+      - TurtleBot3 packages
+      - libcamera support
+
+    Usage with the management script:
+      ./singularity.sh build     Build the container image
+      ./singularity.sh shell     Open a shell in the container
+      ./singularity.sh exec CMD  Execute a command in the container
+      ./singularity.sh start     Start a persistent instance
+      ./singularity.sh stop      Stop the persistent instance
+
+    Environment variables to set before use:
+      TURTLEBOT3_MODEL   - burger, waffle, or waffle_pi
+      LDS_MODEL          - LDS-01, LDS-02, or LDS-03
